@@ -192,10 +192,17 @@ async function write(col,id){
 /* ---- helpers for stats ---- */
 const daysIn=(a,b)=>{const r=[];for(let d=a;d<=b;d=add(d,1))r.push(d);return r};
 const sets=e=>!e?[]:Array.isArray(e.sets)?e.sets:(e.w||e.r)?Array.from({length:Math.max(1,+e.s||1)},()=>({w:e.w,r:e.r})):[];
-const dDone=d=>{const x=S.days[d];if(!x)return false;const p=planFor(d);
- if(p.gym)return Object.values(x.gym||{}).some(e=>sets(e).some(t=>t.w||t.r))||!!x.gymDone;
- if(p.sport)return !!x.sport?.done;return false};
-const circDone=(d,k)=>{const c=S.days[d]?.circ?.[k];return !!c&&CIRC[k].ex.every(e=>c[e])};
+const ALLGYM=[...new Set(Object.values(PLAN).flatMap(p=>p.gym||[]))];
+const gymList=d=>{const p=planFor(d).gym||[];return [...p,...((S.days[d]?.extra)||[]).filter(x=>!p.includes(x))]};
+const logged=(x,g)=>sets(x?.gym?.[g]).some(t=>t.w||t.r);
+const dDone=d=>{const x=S.days[d];if(!x)return false;return gymList(d).some(g=>logged(x,g))||!!x.sport?.done||!!x.gymDone};
+/* partial credit: share of the day's planned training, circuit steps and skincare steps ticked */
+const trainFrac=d=>{const x=S.days[d]||{},p=planFor(d);if(p.gym)return p.gym.filter(g=>logged(x,g)).length/p.gym.length;if(p.sport)return x.sport?.done?1:0;return null};
+const circFrac=(d,k)=>{const c=S.days[d]?.circ?.[k]||{};return CIRC[k].ex.filter(e=>c[e]).length/CIRC[k].ex.length};
+const circDone=(d,k)=>circFrac(d,k)===1;
+const skFrac=(d,k)=>{const x=S.days[d];if(!x)return 0;const o=skOf(x,k);return SKIN[k].filter(e=>o[e]).length/SKIN[k].length};
+/* muscle optimality: average over muscles of min(1, sets done / bottom of the weekly target), over n weeks */
+const optOf=(ks,weeks)=>{const v=volume(ks),m=Object.entries(TGT);return m.reduce((n,[mu,[lo]])=>n+Math.min(1,(v[mu]?.sets||0)/(lo*weeks)),0)/m.length};
 function lastFor(name,before){
  const ks=Object.keys(S.days).filter(k=>k<before).sort().reverse();
  for(const k of ks){const st=sets(S.days[k].gym?.[name]).filter(t=>t.w||t.r);if(st.length)return st}return null}
@@ -211,14 +218,16 @@ function renderToday(){
  /* training */
  h+=`<div class="card a-train"><div class="row"><h2 class="grow" style="margin:0">${esc(p.label)}</h2>${k&&(S.swaps[k]?.on||![3,4].includes(parse(date).getDay()))?`<button id="swap" class="${S.swaps[k]?.on?'on':''}" title="Swap Saturday with Sunday, then the following Monday with Tuesday and Wednesday with Thursday">${S.swaps[k]?.on?'Swapped':'Swap weekend'}</button>`:''}</div>`;
  if(p.act)h+=`<h3>Glute activation</h3>`+ACT.map((a,i)=>`<label class="chk"><input type="checkbox" data-act="${i}" ${d.act?.[a]?'checked':''}>${esc(a)}</label>`).join('');
- if(p.gym){
+ const gl=gymList(date),pg=p.gym||[];
+ if(gl.length){
   h+=`<h3>Gym</h3>`;
-  h+=p.gym.map((g,i)=>{const st=sets(d.gym?.[g]),l=lastFor(g,date);
-   return `<div class="ex"><b>${esc(g)}</b><div class="last">${l?'Last: '+l.map(t=>`${esc(t.w??'–')} kg × ${esc(t.r??'–')}`).join(', '):'No previous log'}</div>${st.map((t,j)=>`<div class="st"><span>Set ${j+1}</span><input type="number" inputmode="decimal" step="0.5" id="g${i}s${j}w" data-g="${i}" data-si="${j}" data-k="w" value="${esc(t.w??'')}" placeholder="kg" aria-label="${esc(g)} set ${j+1} kg"><input type="number" inputmode="numeric" id="g${i}s${j}r" data-g="${i}" data-si="${j}" data-k="r" value="${esc(t.r??'')}" placeholder="reps" aria-label="${esc(g)} set ${j+1} reps"><button class="x" data-delset="${i}" data-si="${j}" aria-label="Remove set ${j+1}">✕</button></div>`).join('')}<button class="add" data-addset="${i}">+ Add set</button></div>`}).join('');
+  h+=gl.map((g,i)=>{const st=sets(d.gym?.[g]),l=lastFor(g,date),ex=!pg.includes(g);
+   return `<div class="ex"><div class="row"><b class="grow">${esc(g)}</b>${ex?`<span class="mut">Extra</span><button class="x" data-rmex="${esc(g)}" aria-label="Remove ${esc(g)}">✕</button>`:''}</div><div class="last">${l?'Last: '+l.map(t=>`${esc(t.w??'–')} kg × ${esc(t.r??'–')}`).join(', '):'No previous log'}</div>${st.map((t,j)=>`<div class="st"><span>Set ${j+1}</span><input type="number" inputmode="decimal" step="0.5" id="g${i}s${j}w" data-g="${i}" data-si="${j}" data-k="w" value="${esc(t.w??'')}" placeholder="kg" aria-label="${esc(g)} set ${j+1} kg"><input type="number" inputmode="numeric" id="g${i}s${j}r" data-g="${i}" data-si="${j}" data-k="r" value="${esc(t.r??'')}" placeholder="reps" aria-label="${esc(g)} set ${j+1} reps"><button class="x" data-delset="${i}" data-si="${j}" aria-label="Remove set ${j+1}">✕</button></div>`).join('')}<button class="add" data-addset="${i}">+ Add set</button></div>`}).join('');
  }
+ {const opts=ALLGYM.filter(g=>!gl.includes(g));if(opts.length)h+=`<h3>${gl.length?'Add an exercise from the week':'Extra gym exercise'}</h3><div class="row" style="flex-wrap:nowrap"><select id="exAdd" aria-label="Exercise to add" class="grow">${opts.map(g=>`<option>${esc(g)}</option>`).join('')}</select><button class="pri" id="exAddB">Add</button></div><p class="mut">Extra sets count towards your weekly muscle volume.</p>`}
  if(p.sport==='swim')h+=`<label class="chk"><input type="checkbox" id="spd" ${d.sport?.done?'checked':''}>Swim done</label><label class="f">Minutes or lengths<input type="text" id="spn" value="${esc(d.sport?.note??'')}"></label>`;
  if(p.sport==='ride')h+=`<label class="chk"><input type="checkbox" id="spd" ${d.sport?.done?'checked':''}>Riding class done</label><div class="g3"><label class="f">Jump height (cm)<input type="number" inputmode="numeric" id="spj" value="${esc(d.sport?.jump??'')}"></label><label class="f">Progress points<input type="number" inputmode="numeric" id="spp" value="${esc(d.sport?.points??'')}"></label><label class="f">Cost (£)<input type="number" inputmode="decimal" id="spc" value="${esc(d.sport?.cost??'')}"></label></div>`;
- if(!p.gym&&!p.sport)h+=`<p class="mut">Rest and recover.</p>`;
+ if(!p.gym&&!p.sport&&!gl.length)h+=`<p class="mut">Rest and recover.</p>`;
  for(const ck of p.circ){const C=CIRC[ck],got=d.circ?.[ck]||{},n=C.ex.filter(e=>got[e]).length;
   h+=`<details ${n&&n<C.ex.length?'open':''}><summary><span class="grow">${C.name}</span><span class="mut" id="cn-${ck}">${n}/${C.ex.length}</span></summary><button class="x" data-all="${ck}">Tick all</button>`+C.ex.map((e,i)=>`<label class="chk"><input type="checkbox" data-c="${ck}" data-i="${i}" ${got[e]?'checked':''}>${esc(e)}</label>`).join('')+`</details>`}
  h+=`</div>`;
@@ -250,9 +259,11 @@ function bindToday(){
   else if(t.id==='tod'){date=today();render()}
   else if(t.id==='swap'){const k=satOf(date);S.swaps[k]=S.swaps[k]?.on?null:{on:true};if(!S.swaps[k])delete S.swaps[k];save('swaps',k);render()}
   else if(t.dataset.p){d.protein=num(d.protein)+ +t.dataset.p;$('#protein').value=d.protein;upd();save('days',date)}
-  else if(t.dataset.addset!=null){const g=planFor(date).gym[+t.dataset.addset];d.gym=d.gym||{};const st=sets(d.gym[g]).map(x=>({...x})),prev=st[st.length-1]||lastFor(g,date)?.[st.length]||{};st.push({w:prev.w??null,r:prev.r??null});d.gym[g]={sets:st};save('days',date);render()}
-  else if(t.dataset.delset!=null){const g=planFor(date).gym[+t.dataset.delset];const st=sets(d.gym?.[g]).map(x=>({...x}));st.splice(+t.dataset.si,1);d.gym[g]={sets:st};save('days',date);render()}
+  else if(t.dataset.addset!=null){const g=gymList(date)[+t.dataset.addset];d.gym=d.gym||{};const st=sets(d.gym[g]).map(x=>({...x})),prev=st[st.length-1]||lastFor(g,date)?.[st.length]||{};st.push({w:prev.w??null,r:prev.r??null});d.gym[g]={sets:st};save('days',date);render()}
+  else if(t.dataset.delset!=null){const g=gymList(date)[+t.dataset.delset];const st=sets(d.gym?.[g]).map(x=>({...x}));st.splice(+t.dataset.si,1);d.gym[g]={sets:st};save('days',date);render()}
   else if(t.dataset.all){const k=t.dataset.all;d.circ=d.circ||{};d.circ[k]={};CIRC[k].ex.forEach(x=>d.circ[k][x]=true);save('days',date);render()}
+  else if(t.id==='exAddB'){const g=$('#exAdd').value;d.extra=[...(d.extra||[]).filter(x=>x!==g),g];save('days',date);render()}
+  else if(t.dataset.rmex){const g=t.dataset.rmex;d.extra=(d.extra||[]).filter(x=>x!==g);if(d.gym)delete d.gym[g];save('days',date);render()}
   else if(t.dataset.skall){const k=t.dataset.skall;skSet(d,k,Object.fromEntries(SKIN[k].map(x=>[x,true])));save('days',date);render()}
   else if(t.dataset.ri!=null){d.inc.splice(+t.dataset.ri,1);save('days',date);render()}
   else if(t.dataset.rs!=null){d.spend.splice(+t.dataset.rs,1);save('days',date);render()}
@@ -264,10 +275,10 @@ function bindToday(){
  A.oninput=e=>{const t=e.target;if(t.type==='number'||t.tagName==='TEXTAREA'||(t.type==='text'&&t.id!=='sn'))field(t)};
 }
 function field(t){
- if(['sc','sa','scur','sn','dt'].includes(t.id))return;
+ if(['sc','sa','scur','sn','dt','exAdd'].includes(t.id))return;
  const d=day(date),p=planFor(date),v=t.type==='checkbox'?t.checked:t.value;
  if(t.dataset.act!=null){(d.act=d.act||{})[ACT[+t.dataset.act]]=v}
- else if(t.dataset.g!=null){const g=p.gym[+t.dataset.g];d.gym=d.gym||{};const st=sets(d.gym[g]).map(x=>({...x}));(st[+t.dataset.si]=st[+t.dataset.si]||{})[t.dataset.k]=v===''?null:num(v);d.gym[g]={sets:st}}
+ else if(t.dataset.g!=null){const g=gymList(date)[+t.dataset.g];d.gym=d.gym||{};const st=sets(d.gym[g]).map(x=>({...x}));(st[+t.dataset.si]=st[+t.dataset.si]||{})[t.dataset.k]=v===''?null:num(v);d.gym[g]={sets:st}}
  else if(t.dataset.c){const k=t.dataset.c,C=CIRC[k];d.circ=d.circ||{};(d.circ[k]=d.circ[k]||{})[C.ex[+t.dataset.i]]=v;$('#cn-'+k).textContent=C.ex.filter(x=>d.circ[k][x]).length+'/'+C.ex.length}
  else if(t.dataset.sk){const k=t.dataset.sk,L=SKIN[k],o={...skOf(d,k),[L[+t.dataset.i]]:v};skSet(d,k,o);$('#skn-'+k).textContent=L.filter(x=>o[x]).length+'/'+L.length}
  else if(t.id.startsWith('sp')){d.sport=d.sport||{};d.sport[{spd:'done',spn:'note',spj:'jump',spp:'points',spc:'cost'}[t.id]]=t.type==='checkbox'?v:t.type==='number'?(v===''?null:num(v)):v}
@@ -325,7 +336,7 @@ function ring(a,name,v,of,fr){const R=30,C=2*Math.PI*R,p=of?Math.min(1,v/of):0,a
 const dm=(k,o)=>parse(k).toLocaleDateString('en-GB',o||{day:'numeric',month:'short'});
 
 let wkS=monday(today()),moS=today().slice(0,7),yr=today().slice(0,4);
-function score(k){const x=S.days[k],p=planFor(k),c=cfg();if(!x)return 0;const it=[!!x.skAM,!!x.skPM,num(x.protein)>=c.pmin&&num(x.protein)<=c.pmax,num(x.itaDone)>0,num(x.mDone)>0];if(p.gym||p.sport)it.push(dDone(k));p.circ.forEach(ck=>it.push(circDone(k,ck)));return it.filter(Boolean).length/it.length}
+function score(k){const x=S.days[k],p=planFor(k),c=cfg();if(!x)return 0;const it=[skFrac(k,'AM'),skFrac(k,'PM'),Math.min(1,num(x.protein)/c.pmin),num(x.itaDone)>0?1:0,num(x.mDone)>0?1:0];const tf=trainFrac(k);if(tf!=null)it.push(tf);p.circ.forEach(ck=>it.push(circFrac(k,ck)));return it.reduce((a,b)=>a+b,0)/it.length}
 const D=k=>S.days[k]||{};
 const sum=(ks,f)=>ks.reduce((n,k)=>n+num(D(k)[f]),0);
 const pct=(a,b)=>b?Math.round(a/b*100)+'%':'–';
@@ -357,26 +368,27 @@ function renderProgress(kind){
  const by=(B,f)=>B.map(b=>f(b.ks)),cnt=(ks,f)=>ks.filter(f).length,past=ks=>ks.filter(k=>k<=t);
  const delta=(x,y,f=short)=>{if(!hasPv)return '';const d=x-y;return `<span class="dl">${Math.abs(d)<.05?'Same as':(d>0?'▲ ':'▼ ')+f(Math.abs(d))+(d>0?' more than':' less than')} ${now?'at this point last '+word:'the '+word+' before'}</span>`};
  const card=(ar,h,stat,sub,body,wide)=>`<div class="card a-${ar}${wide?' wide':''}"><h2>${h}</h2>${stat!=null?`<div class="stat">${stat}</div>`:''}${sub?`<div class="mut">${sub}</div>`:''}${body||''}</div>`;
- const tr=cnt(all,dDone),trP=cnt(all,isTrain),cP=all.reduce((n,k)=>n+planFor(k).circ.length,0),cN=ks=>ks.reduce((n,k)=>n+planFor(k).circ.filter(x=>circDone(k,x)).length,0),cD=cN(all);
- const sk=ks=>cnt(ks,k=>D(k).skAM)+cnt(ks,k=>D(k).skPM),pIn=cnt(all,inRange),ita=sum(all,'itaDone'),itaOk=sum(all,'itaOk'),m=sum(all,'mDone'),mOk=sum(all,'mOk');
+ const tr=cnt(all,dDone),trP=cnt(all,isTrain),cP=all.reduce((n,k)=>n+planFor(k).circ.length,0),cN=ks=>ks.reduce((n,k)=>n+planFor(k).circ.reduce((a,x)=>a+circFrac(k,x),0),0),cD=r1(cN(all));
+ const opt=optOf(all,(wkK?7:Math.max(1,el.length))/7),optP=pv.length?optOf(pv,(wkK?7:pv.length)/7):0,pc100=v=>Math.round(v*100);
+ const skD=(ks,s)=>r1(ks.reduce((n,k)=>n+skFrac(k,s),0)),sk=ks=>r1(skD(ks,'AM')+skD(ks,'PM')),pIn=cnt(all,inRange),ita=sum(all,'itaDone'),itaOk=sum(all,'itaOk'),m=sum(all,'mDone'),mOk=sum(all,'mOk');
  const pages=sum(all,'pages'),pgT=yrK?c.pagesMonth*12:moK?c.pagesMonth:c.pagesMonth*12/52,pod=cnt(all,k=>D(k).pod),podT=yrK?c.podWeek*52:Math.round(c.podWeek*all.length/7);
  const avg=el.length?el.reduce((n,k)=>n+score(k),0)/el.length:0,pAvg=pv.length?pv.reduce((n,k)=>n+score(k),0)/pv.length:0;
  let h=`<div class="seg s3">${[['overview','Week',wkK],['month','Month',moK],['year','Year',yrK]].map(([v,l,on])=>`<a href="#${v}" class="${on?'on':''}"${on?' aria-current="page"':''}>${l}</a>`).join('')}</div>
  <div class="row" style="margin-bottom:12px"><button id="pp" aria-label="Previous ${word}">◀</button><b class="grow" style="text-align:center">${esc(title)}</b><button id="pn" aria-label="Next ${word}">▶</button></div><div class="ov">`;
- h+=card('prog',`Goals this ${word}`,Math.round(avg*100)+'%',`of daily goals done ${now?'so far':''} ${delta(avg*100,pAvg*100,n=>Math.round(n)+' points')}`,`<div class="rings">${ring('train','Training',tr,trP,fr)+ring('train','Stretch, abs',cD,cP,fr)+ring('skin','Skincare',sk(all),all.length*2,fr)+ring('prot','Protein days',pIn,all.length,fr)+ring('ita','Italian days',cnt(all,k=>num(D(k).itaDone)>0),all.length,fr)+ring('math','Maths days',cnt(all,k=>num(D(k).mDone)>0),all.length,fr)+ring('writ','Pages',pages,pgT,fr)+ring('phil','Podcasts',pod,podT,fr)}</div>${now?'<p class="mut">The small line on each ring is where you should be today.</p>':''}`,1);
+ h+=card('prog',`Goals this ${word}`,Math.round(avg*100)+'%',`of daily goals done ${now?'so far':''} ${delta(avg*100,pAvg*100,n=>Math.round(n)+' points')}`,`<div class="rings">${ring('train','Muscle volume',pc100(opt),100,wkK?fr:1)+ring('train','Stretch, abs',cD,cP,fr)+ring('skin','Skincare',sk(all),all.length*2,fr)+ring('prot','Protein days',pIn,all.length,fr)+ring('ita','Italian days',cnt(all,k=>num(D(k).itaDone)>0),all.length,fr)+ring('math','Maths days',cnt(all,k=>num(D(k).mDone)>0),all.length,fr)+ring('writ','Pages',pages,pgT,fr)+ring('phil','Podcasts',pod,podT,fr)}</div>${now?'<p class="mut">The small line on each ring is where you should be today.</p>':''}`,1);
  const shade=(k,s)=>k<=t&&s?`background:color-mix(in srgb,var(--c) ${Math.round(18+s*82)}%,var(--pan));${s>.5?'color:#fff':''}`:'';
  if(wkK)h+=card('prog','Goals done each day',null,'Share of that day\'s goals',cols(fine,[{n:'of goals done',v:by(fine,ks=>past(ks).length?Math.round(score(ks[0])*100):0)}],{f:v=>Math.round(v)+'%',min:100,W:fw(),label:'Share of daily goals done, by day'}),1);
  if(moK)h+=card('prog','Every day this month',null,'Darker means more goals done. Tap a day to open it.',`<div class="cal">${['M','T','W','T','F','S','S'].map(x=>`<span>${x}</span>`).join('')}${'<i></i>'.repeat((parse(a).getDay()+6)%7)}${all.map(k=>`<button data-go="${k}" class="${k===t?'t':''}" style="${shade(k,score(k))}" aria-label="${esc(dm(k))}, ${Math.round(score(k)*100)}% of goals">${+k.slice(8)}</button>`).join('')}</div>`,1);
  if(yrK){h+=card('prog','Goals done, month by month',null,'Average share of each day\'s goals',cols(fine,[{n:'of goals done',v:by(fine,ks=>{const p=past(ks);return p.length?Math.round(p.reduce((n,k)=>n+score(k),0)/p.length*100):0})}],{f:v=>Math.round(v)+'%',min:100,W:fw(),label:'Average share of daily goals done, by month'}),1);
   const s0=monday(a);h+=card('prog',`Every day of ${yr}`,null,'Darker means more goals done',(fw()<560?[[0,6],[6,12]]:[[0,12]]).map(([p,q])=>{const M=fine.slice(p,q),x=M[0].ks[0],y=M[M.length-1].ks.slice(-1)[0];return `<div class="heat">${daysIn(monday(x),add(monday(y),6)).map(k=>k<x||k>y?'<i style="visibility:hidden"></i>':`<i class="${k===t?'t':''}" style="${shade(k,score(k))}" data-tip="${esc(dm(k)+'\n'+Math.round(score(k)*100)+'% of goals done')}"></i>`).join('')}</div><div class="mon" style="grid-template-columns:repeat(${q-p},minmax(0,1fr))">${M.map(z=>`<span>${z.t.slice(0,3)}</span>`).join('')}</div>`}).join(''),1)}
- h+=card('train','Training',`${tr} of ${trP}`,`planned sessions done ${delta(cnt(el,dDone),cnt(pv,dDone))}`,cols(coarse,[{n:'done',v:by(coarse,ks=>cnt(ks,dDone))},{n:'missed',tint:1,v:by(coarse,ks=>cnt(ks,k=>k<t&&k>=first&&isTrain(k)&&!dDone(k)))}],{label:'Training sessions done and missed'}));
+ h+=card('train','Training',pc100(opt)+'%',`of optimal muscle volume${wkK?'':', weekly average'} · ${tr} of ${trP} planned sessions logged ${delta(pc100(opt),pc100(optP),n=>Math.round(n)+' points')}`,cols(coarse,[{n:'done',v:by(coarse,ks=>cnt(ks,dDone))},{n:'missed',tint:1,v:by(coarse,ks=>cnt(ks,k=>k<t&&k>=first&&isTrain(k)&&!dDone(k)))}],{label:'Training sessions done and missed'}));
  h+=card('train','Weight lifted',Math.round(kgOf(all)).toLocaleString('en-GB')+' kg',`weight × reps, all gym sets ${delta(kgOf(el),kgOf(pv),n=>Math.round(n).toLocaleString('en-GB')+' kg')}`,cols(coarse,[{n:'kg',v:by(coarse,kgOf)}],{label:'Total weight lifted'}));
  if(!yrK){const wks=wkK?1:Math.max(1,el.length/7),V=volume(all),P=volume(pv),full=!now||el.length>=7;
   h+=card('train',wkK?'Weekly volume per muscle':'Average weekly volume per muscle',null,wkK?'Working sets this week. The shaded zone is the target.':'Working sets per week, on average. The shaded zone is the target.',Object.entries(TGT).map(([mu,[lo,hi]])=>{const st=r1((V[mu]?.sets||0)/wks),kg=V[mu]?.kg||0,pk=P[mu]?.kg||0,max=hi*1.3;
    const lab=st>hi?'<span class="behind">Too high</span>':st>=lo?'<span class="ok">Optimal</span>':full?'<span class="behind">Too low</span>':`<span>${Math.ceil(lo-st)} sets to go</span>`;
    return `<div class="mu"><div class="row"><b class="grow">${mu}</b><span class="mut">${st} / ${lo} to ${hi} sets · ${lab}</span></div><div class="bar"><span style="left:${lo/max*100}%;width:${(hi-lo)/max*100}%"></span><i style="width:${Math.min(100,st/max*100)}%"></i></div>${wkK&&kg?`<div class="mut">${Math.round(kg).toLocaleString('en-GB')} kg moved${pk?` · ${kg>=pk?'+':''}${Math.round((kg-pk)/pk*100)}% vs ${now?'this point last week':'the week before'}`:''}</div>`:''}</div>`}).join('')+'<p class="mut">Ranges follow general muscle-building guidance, about 10 to 20 hard sets per muscle a week and fewer for small muscles.</p>',1)}
  let streak=0;for(let k=D(t).skAM&&D(t).skPM?t:add(t,-1);D(k).skAM&&D(k).skPM;k=add(k,-1))streak++;
- h+=card('skin','Skincare',`${sk(all)} of ${all.length*2}`,`routines done · current streak ${streak} day${streak===1?'':'s'}`,cols(coarse,[{n:'morning',v:by(coarse,ks=>cnt(ks,k=>D(k).skAM))},{n:'evening',tint:1,v:by(coarse,ks=>cnt(ks,k=>D(k).skPM))}],{label:'Skincare routines, morning and evening'}));
+ h+=card('skin','Skincare',pc100(sk(all)/Math.max(1,all.length*2))+'%',`of skincare steps done (${sk(all)} of ${all.length*2} routines) · full streak ${streak} day${streak===1?'':'s'}`,cols(coarse,[{n:'morning',v:by(coarse,ks=>skD(ks,'AM'))},{n:'evening',tint:1,v:by(coarse,ks=>skD(ks,'PM'))}],{label:'Skincare routines, morning and evening'}));
  const pd=ks=>{const x=ks.filter(k=>num(D(k).protein));return x.length?Math.round(sum(x,'protein')/x.length):0};
  h+=card('prot','Protein',pd(all)?pd(all)+' g':'–',`average on logged days · ${pIn} day${pIn===1?'':'s'} in range`,cols(fine,[{n:yrK?'g a day on average':'g',v:by(fine,pd)}],{band:[c.pmin,c.pmax],label:'Protein in grams'}));
  const ex2=(f,ok)=>[{n:'correct',v:by(fine,ks=>Math.min(sum(ks,f),sum(ks,ok)))},{n:'with mistakes',tint:1,v:by(fine,ks=>Math.max(0,sum(ks,f)-sum(ks,ok)))}];
