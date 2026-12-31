@@ -138,9 +138,9 @@ const PLAN={
  6:{label:'Glutes C + back',gym:['Hip thrusts','RDL','Single leg hyperextension','Physio incline mid back','Large grip cable row','Lat pulldown'],act:1,circ:[]},
  0:{label:'Horse riding',sport:'ride',circ:['hips','abs']}};
 /* muscle credit per working set; targets are weekly hard sets (general hypertrophy guidance) */
-const MUS={'Hip thrusts':{Glutes:1},'RDL':{Hamstrings:1,Glutes:.5,'Lower back':.5},'Hyperextension':{Glutes:.5,Hamstrings:.5,'Lower back':.5},'Single leg hyperextension':{Glutes:.5,Hamstrings:.5,'Lower back':.5},'Abductors':{'Glute med':1},'BSS':{Quads:1,Glutes:1},'Lat pulldown':{Lats:1,Biceps:.5},'Large grip cable row':{'Upper back':1,Lats:.5,'Rear delts':.5},'Supported T-bar row':{'Upper back':1,Lats:.5,Biceps:.5},'Elastic face pulls':{'Rear delts':1,'Upper back':.5},'Rear delt flies':{'Rear delts':1},'Cable torso rotation':{Obliques:1},'Cable crunch':{Abs:1},'Physio incline mid back':{'Upper back':1}};
+const MUS={'B-stance RDL':{Hamstrings:1,Glutes:.75,'Lower back':.25},'Hip thrusts':{Glutes:1},'RDL':{Hamstrings:1,Glutes:.5,'Lower back':.5},'Hyperextension':{Glutes:.5,Hamstrings:.5,'Lower back':.5},'Single leg hyperextension':{Glutes:.5,Hamstrings:.5,'Lower back':.5},'Abductors':{'Glute med':1},'BSS':{Quads:1,Glutes:1},'Lat pulldown':{Lats:1,Biceps:.5},'Large grip cable row':{'Upper back':1,Lats:.5,'Rear delts':.5},'Supported T-bar row':{'Upper back':1,Lats:.5,Biceps:.5},'Elastic face pulls':{'Rear delts':1,'Upper back':.5},'Rear delt flies':{'Rear delts':1},'Cable torso rotation':{Obliques:1},'Cable crunch':{Abs:1},'Physio incline mid back':{'Upper back':1}};
 const TGT={Glutes:[12,20],Hamstrings:[10,20],Quads:[8,16],'Glute med':[6,12],Lats:[10,20],'Upper back':[10,20],'Rear delts':[8,16],Biceps:[4,10],Abs:[4,12],Obliques:[4,10],'Lower back':[3,8]};
-function volume(days){const v={};for(const k of days){const g=S.days[k]?.gym||{};for(const[n,e]of Object.entries(g)){const m=MUS[n];if(!m)continue;for(const t of sets(e)){if(!num(t.r))continue;for(const[mu,f]of Object.entries(m)){const o=v[mu]=v[mu]||{sets:0,kg:0};o.sets+=f;o.kg+=f*num(t.w)*num(t.r)}}}}return v}
+function volume(days){const v={};for(const k of days){const g=S.days[k]?.gym||{};for(const[n,e]of Object.entries(g)){const cm=S.settings.custom?.[n],m=MUS[n]||(cm?{[cm]:1}:null);if(!m)continue;for(const t of sets(e)){if(!num(t.r))continue;for(const[mu,f]of Object.entries(m)){const o=v[mu]=v[mu]||{sets:0,kg:0};o.sets+=f;o.kg+=f*num(t.w)*num(t.r)}}}}return v}
 const INC=['Salary','Other income'];
 const CATS=['Rent','Going out','Groceries','Sport: horse','Sport: gym','Travel','Other'];
 
@@ -192,7 +192,8 @@ async function write(col,id){
 /* ---- helpers for stats ---- */
 const daysIn=(a,b)=>{const r=[];for(let d=a;d<=b;d=add(d,1))r.push(d);return r};
 const sets=e=>!e?[]:Array.isArray(e.sets)?e.sets:(e.w||e.r)?Array.from({length:Math.max(1,+e.s||1)},()=>({w:e.w,r:e.r})):[];
-const ALLGYM=[...new Set(Object.values(PLAN).flatMap(p=>p.gym||[]))];
+const BASEGYM=[...new Set([...Object.values(PLAN).flatMap(p=>p.gym||[]),'B-stance RDL'])];
+const allGym=()=>[...new Set([...BASEGYM,...Object.keys(S.settings.custom||{})])];
 const gymList=d=>{const p=planFor(d).gym||[];return [...p,...((S.days[d]?.extra)||[]).filter(x=>!p.includes(x))]};
 const logged=(x,g)=>sets(x?.gym?.[g]).some(t=>t.w||t.r);
 const dDone=d=>{const x=S.days[d];if(!x)return false;return gymList(d).some(g=>logged(x,g))||!!x.sport?.done||!!x.gymDone};
@@ -224,7 +225,7 @@ function renderToday(){
   h+=gl.map((g,i)=>{const st=sets(d.gym?.[g]),l=lastFor(g,date),ex=!pg.includes(g);
    return `<div class="ex"><div class="row"><b class="grow">${esc(g)}</b>${ex?`<span class="mut">Extra</span><button class="x" data-rmex="${esc(g)}" aria-label="Remove ${esc(g)}">✕</button>`:''}</div><div class="last">${l?'Last: '+l.map(t=>`${esc(t.w??'–')} kg × ${esc(t.r??'–')}`).join(', '):'No previous log'}</div>${st.map((t,j)=>`<div class="st"><span>Set ${j+1}</span><input type="number" inputmode="decimal" step="0.5" id="g${i}s${j}w" data-g="${i}" data-si="${j}" data-k="w" value="${esc(t.w??'')}" placeholder="kg" aria-label="${esc(g)} set ${j+1} kg"><input type="number" inputmode="numeric" id="g${i}s${j}r" data-g="${i}" data-si="${j}" data-k="r" value="${esc(t.r??'')}" placeholder="reps" aria-label="${esc(g)} set ${j+1} reps"><button class="x" data-delset="${i}" data-si="${j}" aria-label="Remove set ${j+1}">✕</button></div>`).join('')}<button class="add" data-addset="${i}">+ Add set</button></div>`}).join('');
  }
- {const opts=ALLGYM.filter(g=>!gl.includes(g));if(opts.length)h+=`<h3>${gl.length?'Add an exercise from the week':'Extra gym exercise'}</h3><div class="row" style="flex-wrap:nowrap"><select id="exAdd" aria-label="Exercise to add" class="grow">${opts.map(g=>`<option>${esc(g)}</option>`).join('')}</select><button class="pri" id="exAddB">Add</button></div><p class="mut">Extra sets count towards your weekly muscle volume.</p>`}
+ {const opts=allGym().filter(g=>!gl.includes(g));h+=`<h3>${gl.length?'Add an exercise':'Extra gym exercise'}</h3><div class="row" style="flex-wrap:nowrap"><select id="exAdd" aria-label="Exercise to add" class="grow">${opts.map(g=>`<option>${esc(g)}</option>`).join('')}</select><button class="pri" id="exAddB">Add</button></div><details><summary>Exercise not in the list?</summary><div class="g2"><input type="text" id="exNew" placeholder="Exercise name" aria-label="New exercise name"><select id="exMu" aria-label="Main muscle">${Object.keys(TGT).map(m=>`<option>${m}</option>`).join('')}</select></div><button class="pri" id="exNewB" style="margin-top:8px;width:100%">Add new exercise</button><p class="mut">It's saved to the list for next time, and its sets count for the muscle you pick.</p></details><p class="mut">Extra sets count towards your weekly muscle volume.</p>`}
  if(p.sport==='swim')h+=`<label class="chk"><input type="checkbox" id="spd" ${d.sport?.done?'checked':''}>Swim done</label><label class="f">Minutes or lengths<input type="text" id="spn" value="${esc(d.sport?.note??'')}"></label>`;
  if(p.sport==='ride')h+=`<label class="chk"><input type="checkbox" id="spd" ${d.sport?.done?'checked':''}>Riding class done</label><div class="g3"><label class="f">Jump height (cm)<input type="number" inputmode="numeric" id="spj" value="${esc(d.sport?.jump??'')}"></label><label class="f">Progress points<input type="number" inputmode="numeric" id="spp" value="${esc(d.sport?.points??'')}"></label><label class="f">Cost (£)<input type="number" inputmode="decimal" id="spc" value="${esc(d.sport?.cost??'')}"></label></div>`;
  if(!p.gym&&!p.sport&&!gl.length)h+=`<p class="mut">Rest and recover.</p>`;
@@ -262,6 +263,7 @@ function bindToday(){
   else if(t.dataset.addset!=null){const g=gymList(date)[+t.dataset.addset];d.gym=d.gym||{};const st=sets(d.gym[g]).map(x=>({...x})),prev=st[st.length-1]||lastFor(g,date)?.[st.length]||{};st.push({w:prev.w??null,r:prev.r??null});d.gym[g]={sets:st};save('days',date);render()}
   else if(t.dataset.delset!=null){const g=gymList(date)[+t.dataset.delset];const st=sets(d.gym?.[g]).map(x=>({...x}));st.splice(+t.dataset.si,1);d.gym[g]={sets:st};save('days',date);render()}
   else if(t.dataset.all){const k=t.dataset.all;d.circ=d.circ||{};d.circ[k]={};CIRC[k].ex.forEach(x=>d.circ[k][x]=true);save('days',date);render()}
+  else if(t.id==='exNewB'){const g=$('#exNew').value.trim().replace(/\s+/g,' ');if(!g)return $('#exNew').focus();if(!MUS[g]){S.settings.custom={...(S.settings.custom||{}),[g]:$('#exMu').value};save('settings','custom')}if(!gymList(date).includes(g)){d.extra=[...(d.extra||[]).filter(x=>x!==g),g];save('days',date)}render()}
   else if(t.id==='exAddB'){const g=$('#exAdd').value;d.extra=[...(d.extra||[]).filter(x=>x!==g),g];save('days',date);render()}
   else if(t.dataset.rmex){const g=t.dataset.rmex;d.extra=(d.extra||[]).filter(x=>x!==g);if(d.gym)delete d.gym[g];save('days',date);render()}
   else if(t.dataset.skall){const k=t.dataset.skall;skSet(d,k,Object.fromEntries(SKIN[k].map(x=>[x,true])));save('days',date);render()}
@@ -275,7 +277,7 @@ function bindToday(){
  A.oninput=e=>{const t=e.target;if(t.type==='number'||t.tagName==='TEXTAREA'||(t.type==='text'&&t.id!=='sn'))field(t)};
 }
 function field(t){
- if(['sc','sa','scur','sn','dt','exAdd'].includes(t.id))return;
+ if(['sc','sa','scur','sn','dt','exAdd','exNew','exMu'].includes(t.id))return;
  const d=day(date),p=planFor(date),v=t.type==='checkbox'?t.checked:t.value;
  if(t.dataset.act!=null){(d.act=d.act||{})[ACT[+t.dataset.act]]=v}
  else if(t.dataset.g!=null){const g=gymList(date)[+t.dataset.g];d.gym=d.gym||{};const st=sets(d.gym[g]).map(x=>({...x}));(st[+t.dataset.si]=st[+t.dataset.si]||{})[t.dataset.k]=v===''?null:num(v);d.gym[g]={sets:st}}
